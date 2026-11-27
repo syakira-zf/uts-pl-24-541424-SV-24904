@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Task;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -28,21 +30,14 @@ class TaskController extends Controller
     // POST /api/tasks
     public function store(Request $request): JsonResponse
     {
-        $validator = Validator::make(
-            $request->all(),
-            $this->rules()
-        );
+        $validator = Validator::make($request->all(), $this->rules());
 
-        // LOG WARNING: Validasi gagal
         if ($validator->fails()) {
-
             Log::warning('TASK_VALIDATION_FAILED', [
                 'actor' => 'authenticated_user',
                 'action' => 'create_task',
                 'reason' => 'validation_failed',
-                'invalid_fields' => array_keys(
-                    $validator->errors()->toArray()
-                ),
+                'invalid_fields' => array_keys($validator->errors()->toArray()),
                 'result' => 'rejected',
             ]);
 
@@ -53,13 +48,11 @@ class TaskController extends Controller
         }
 
         try {
-
             $task = Task::create([
                 ...$validator->validated(),
                 'user_id' => $request->user()->id,
             ]);
 
-            // LOG INFO: Tugas berhasil disimpan
             Log::info('TASK_CREATED', [
                 'actor' => 'authenticated_user',
                 'action' => 'create_task',
@@ -71,10 +64,7 @@ class TaskController extends Controller
                 'message' => 'Tugas berhasil ditambahkan',
                 'data' => $task,
             ], 201);
-
         } catch (\Throwable $e) {
-
-            // LOG ERROR: Gagal menyimpan tugas
             Log::error('TASK_CREATE_FAILED', [
                 'actor' => 'authenticated_user',
                 'action' => 'create_task',
@@ -91,12 +81,10 @@ class TaskController extends Controller
     }
 
     // GET /api/tasks/{task}
-    public function show(
-        Request $request,
-        string $task
-    ): JsonResponse {
-
+    public function show(Request $request, string $task): JsonResponse
+    {
         $item = $this->findOwnedTask($request, $task);
+        $item->load('closingNote');
 
         return response()->json([
             'message' => 'Detail tugas berhasil diambil',
@@ -104,28 +92,53 @@ class TaskController extends Controller
         ], 200);
     }
 
+    // POST /api/tasks/{task}/closing-note
+    public function storeClosingNote(Request $request, string $task): JsonResponse
+    {
+        try {
+            return DB::transaction(function () use ($request, $task): JsonResponse {
+                $item = $this->findOwnedTask($request, $task, lock: true);
+
+                $validated = $request->validate([
+                    'note' => ['required', 'string', 'max:250'],
+                ]);
+
+                if ($item->status !== 'completed') {
+                    return response()->json([
+                        'message' => 'Catatan hanya bisa ditambahkan pada tugas yang sudah selesai.',
+                        'errors' => [
+                            'status' => ['Tugas harus berstatus completed.'],
+                        ],
+                    ], 422);
+                }
+
+                $closingNote = $item->closingNote()->create([
+                    'note' => $validated['note'],
+                ]);
+
+                return response()->json([
+                    'data' => $closingNote->only(['id', 'task_id', 'note']),
+                ], 201);
+            });
+        } catch (UniqueConstraintViolationException $exception) {
+            return response()->json([
+                'message' => 'Tugas sudah memiliki catatan penutupan.',
+            ], 409);
+        }
+    }
+
     // PUT /api/tasks/{task}
-    public function update(
-        Request $request,
-        string $task
-    ): JsonResponse {
-
+    public function update(Request $request, string $task): JsonResponse
+    {
         $item = $this->findOwnedTask($request, $task);
-
-        $validator = Validator::make(
-            $request->all(),
-            $this->rules()
-        );
+        $validator = Validator::make($request->all(), $this->rules());
 
         if ($validator->fails()) {
-
             Log::warning('TASK_VALIDATION_FAILED', [
                 'actor' => 'authenticated_user',
                 'action' => 'update_task',
                 'reason' => 'validation_failed',
-                'invalid_fields' => array_keys(
-                    $validator->errors()->toArray()
-                ),
+                'invalid_fields' => array_keys($validator->errors()->toArray()),
                 'result' => 'rejected',
             ]);
 
@@ -151,13 +164,9 @@ class TaskController extends Controller
     }
 
     // DELETE /api/tasks/{task}
-    public function destroy(
-        Request $request,
-        string $task
-    ): JsonResponse {
-
+    public function destroy(Request $request, string $task): JsonResponse
+    {
         $item = $this->findOwnedTask($request, $task);
-
         $item->delete();
 
         Log::info('TASK_DELETED', [
@@ -174,77 +183,33 @@ class TaskController extends Controller
 
     private function findOwnedTask(
         Request $request,
-        string $id
+        string $id,
+        bool $lock = false
     ): Task {
+        $query = Task::where('user_id', $request->user()->id);
 
-        return Task::where(
-            'user_id',
-            $request->user()->id
-        )->findOrFail($id);
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        return $query->findOrFail($id);
     }
 
     private function rules(): array
     {
         return [
-            'title' => [
-                'required',
-                'string',
-                'max:255',
-            ],
-
-            'description' => [
-                'nullable',
-                'string',
-            ],
-
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
             'type' => [
                 'required',
-                Rule::in([
-                    'task',
-                    'meeting',
-                    'event',
-                    'study',
-                    'personal',
-                ]),
+                Rule::in(['task', 'meeting', 'event', 'study', 'personal']),
             ],
-
-            'activity_date' => [
-                'required',
-                'date',
-            ],
-
-            'start_time' => [
-                'nullable',
-                'date_format:H:i',
-            ],
-
-            'end_time' => [
-                'nullable',
-                'date_format:H:i',
-            ],
-
-            'deadline' => [
-                'nullable',
-                'date',
-            ],
-
-            'priority' => [
-                'required',
-                Rule::in([
-                    'low',
-                    'medium',
-                    'high',
-                ]),
-            ],
-
-            'status' => [
-                'required',
-                Rule::in([
-                    'pending',
-                    'in_progress',
-                    'completed',
-                ]),
-            ],
+            'activity_date' => ['required', 'date'],
+            'start_time' => ['nullable', 'date_format:H:i'],
+            'end_time' => ['nullable', 'date_format:H:i'],
+            'deadline' => ['nullable', 'date'],
+            'priority' => ['required', Rule::in(['low', 'medium', 'high'])],
+            'status' => ['required', Rule::in(['pending', 'in_progress', 'completed'])],
         ];
     }
 }
