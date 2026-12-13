@@ -37,7 +37,7 @@ services:
       test:
         - CMD-SHELL
         - >-
-          php -r '$$r=@file_get_contents("http://127.0.0.1/api/health");
+          php -r '$$r=@file_get_contents("http://127.0.0.1:8080/api/health");
           $$d=json_decode($$r ?: "", true);
           exit(is_array($$d) && ($$d["status"] ?? "") === "healthy" ? 0 : 1);'
       interval: 10s
@@ -88,7 +88,7 @@ services:
         VITE_API_BASE_URL: /api
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "8080:8080"
     depends_on:
       - backend
     networks:
