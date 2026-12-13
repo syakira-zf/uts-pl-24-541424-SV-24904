@@ -24,3 +24,8 @@
 # System
 .DS_Store
 Thumbs.db
+
+# Security - Private keys and credentials
+*.pem
+*.key
+auth.json
