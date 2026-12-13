@@ -128,6 +128,11 @@ Route::middleware('auth:sanctum')->group(function () {
         'logout'
     ]);
 
+    Route::post(
+    '/tasks/{task}/closing-note',
+    [TaskController::class, 'storeClosingNote']
+    );
+    
     Route::apiResource(
         'tasks',
         TaskController::class

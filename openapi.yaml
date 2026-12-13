@@ -1,0 +1,172 @@
+openapi: 3.0.3
+info:
+  title: SyakiraTask - Catatan Penutupan Tugas
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:8080
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/tasks/{task}/closing-note:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    post:
+      summary: Simpan catatan penutupan tugas
+      description: Hanya pemilik tugas berstatus completed yang dapat menyimpan catatan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              properties:
+                note:
+                  type: string
+                  minLength: 1
+                  maxLength: 250
+                  description: Panjang dihitung setelah spasi di awal dan akhir dihapus.
+            example:
+              note: Laporan sudah dikumpulkan ke LMS.
+      responses:
+        '201':
+          description: Catatan berhasil disimpan.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ClosingNote'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+        '409':
+          description: Tugas sudah memiliki catatan penutupan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Isi catatan tidak valid atau status tugas belum completed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invalidNote:
+                  value:
+                    message: Isi catatan wajib diisi.
+                    errors:
+                      note:
+                        - Isi catatan wajib diisi.
+                taskNotCompleted:
+                  value:
+                    message: Catatan hanya bisa ditambahkan pada tugas yang sudah selesai.
+                    errors:
+                      status:
+                        - Tugas harus berstatus completed.
+
+  /api/tasks/{task}:
+    parameters:
+      - $ref: '#/components/parameters/TaskId'
+    get:
+      summary: Ambil detail tugas beserta catatan penutupannya
+      responses:
+        '200':
+          description: Detail tugas berhasil diambil.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, data]
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    required: [id, status, closing_note]
+                    additionalProperties: true
+                    properties:
+                      id:
+                        type: integer
+                      status:
+                        type: string
+                        enum: [pending, in_progress, completed]
+                      closing_note:
+                        type: object
+                        nullable: true
+                        description: Bernilai null jika tugas belum memiliki catatan.
+                        required: [id, task_id, note]
+                        properties:
+                          id:
+                            type: integer
+                          task_id:
+                            type: integer
+                          note:
+                            type: string
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/TaskNotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    TaskId:
+      name: task
+      in: path
+      required: true
+      description: ID tugas.
+      schema:
+        type: integer
+        minimum: 1
+
+  schemas:
+    ClosingNote:
+      type: object
+      required: [id, task_id, note]
+      properties:
+        id:
+          type: integer
+        task_id:
+          type: integer
+        note:
+          type: string
+
+    Error:
+      type: object
+      required: [message]
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+
+  responses:
+    Unauthenticated:
+      description: Token login tidak ada atau tidak valid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    TaskNotFound:
+      description: Tugas tidak ditemukan atau milik pengguna lain.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

@@ -1,4 +1,3 @@
-
 import api from './api'
 
 // READ - Menampilkan seluruh tugas
@@ -29,4 +28,10 @@ export async function updateTask(id, data) {
 export async function deleteTask(id) {
   const response = await api.delete(`/tasks/${id}`)
   return response.data
+}
+
+// CREATE - Menyimpan catatan penutupan tugas
+export async function createClosingNote(taskId, note) {
+  const response = await api.post(`/tasks/${taskId}/closing-note`, { note })
+  return response.data.data
 }

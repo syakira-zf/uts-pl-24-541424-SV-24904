@@ -1,8 +1,7 @@
-
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getTaskById } from '@/services/taskService'
+import { createClosingNote, getTaskById } from '@/services/taskService'
 import '@/assets/task-pages.css'
 
 const route = useRoute()
@@ -11,6 +10,9 @@ const router = useRouter()
 const task = ref(null)
 const loading = ref(true)
 const errorMessage = ref('')
+const closingNoteInput = ref('')
+const closingNoteError = ref('')
+const savingClosingNote = ref(false)
 
 async function loadTask() {
   try {
@@ -85,6 +87,39 @@ function typeLabel(value) {
     study: 'Study',
     personal: 'Personal',
   }[value] || value
+}
+
+async function saveClosingNote() {
+  const note = closingNoteInput.value.trim()
+  if (!note || savingClosingNote.value) return
+
+  savingClosingNote.value = true
+  closingNoteError.value = ''
+
+  try {
+    task.value.closing_note = await createClosingNote(task.value.id, note)
+    closingNoteInput.value = ''
+  } catch (error) {
+    const status = error.response?.status
+    const data = error.response?.data
+
+    if (status === 401) {
+      router.push('/login')
+      return
+    }
+
+    if (status === 409) {
+      closingNoteError.value = 'Tugas ini sudah punya catatan. Muat ulang halaman untuk melihatnya.'
+      return
+    }
+
+    closingNoteError.value =
+      data?.errors?.note?.[0] ||
+      data?.errors?.status?.[0] ||
+      'Catatan gagal disimpan. Coba lagi.'
+  } finally {
+    savingClosingNote.value = false
+  }
 }
 
 onMounted(loadTask)
@@ -203,6 +238,42 @@ onMounted(loadTask)
             </div>
           </div>
 
+          <section
+            v-if="task.closing_note || task.status === 'completed'"
+            class="task-detail-item closing-note"
+          >
+            <h3 class="task-section-title">Catatan Penutupan</h3>
+
+            <p v-if="task.closing_note" class="closing-note-text">
+              {{ task.closing_note.note }}
+            </p>
+
+            <form v-else class="task-field" @submit.prevent="saveClosingNote">
+              <label for="closing-note">Apa hasil akhir tugas ini?</label>
+              <textarea
+                id="closing-note"
+                v-model="closingNoteInput"
+                placeholder="Contoh: Laporan sudah dikumpulkan ke LMS."
+                maxlength="250"
+                rows="3"
+                :disabled="savingClosingNote"
+                required
+              ></textarea>
+
+              <p v-if="closingNoteError" class="task-error" role="alert">
+                {{ closingNoteError }}
+              </p>
+
+              <button
+                type="submit"
+                class="task-btn task-btn-primary"
+                :disabled="savingClosingNote || !closingNoteInput.trim()"
+              >
+                {{ savingClosingNote ? 'Menyimpan…' : 'Simpan catatan' }}
+              </button>
+            </form>
+          </section>
+
           <div class="task-actions">
             <RouterLink
               to="/tasks"
@@ -227,5 +298,15 @@ onMounted(loadTask)
 <style scoped>
 .task-detail-item.full {
   grid-column: 1 / -1;
+}
+
+.closing-note {
+  margin-top: 1rem;
+}
+
+.closing-note-text {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 </style>

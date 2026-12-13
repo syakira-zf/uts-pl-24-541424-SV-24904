@@ -1,13 +1,31 @@
-
-node_modules
-dist
+# Git and CI/CD
 .git
 .github
+
+# Environment and sensitive files
 .env
 .env.*
 !.env.example
+**/*.pem
+**/*.key
+**/auth.json
+
+# Dependencies and build output
+node_modules
+dist
+
+# Testing
+tests
+**/__tests__
+**/*.test.*
+**/*.spec.*
 coverage
+
+# Editor and documentation
 .vscode
+.idea
 README.md
+
+# Docker configuration
 Dockerfile
 .dockerignore
