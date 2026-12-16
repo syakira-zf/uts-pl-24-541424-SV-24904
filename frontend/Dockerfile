@@ -20,7 +20,7 @@ ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 RUN npm run build
 
 # Stage 2: Runtime Nginx
-FROM nginx:1.28.0-alpine
+FROM nginx:1.30.9-alpine
 
 RUN rm /etc/nginx/conf.d/default.conf \
     && sed -i '/^user /d' /etc/nginx/nginx.conf \
